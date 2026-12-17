@@ -72,9 +72,19 @@ const enNomDeFichier = (nom) =>
  *
  * ON NE REESSAIE PAS UN REFUS. Un 401 ou un 404 ne guerit pas en attendant :
  * seuls les echecs de TRANSPORT valent un second essai.
+ *
+ * MAIS LES TROIS ESSAIS DOIVENT COUVRIR UN VRAI HOQUET. Avec 2 s puis 4 s
+ * d'attente, les trois essais tenaient en 37 secondes (chaque connexion ratee
+ * coute ~10 s). Le 28 novembre et le 16 decembre 2026, l'export est mort ainsi
+ * sur « fetch failed », et la sauvegarde SSH du meme serveur passait 20 minutes
+ * plus tard : la coupure durait plus que la fenetre, pas plus qu'un hoquet.
+ * D'ou 20 s puis 60 s : toujours trois essais, mais une fenetre d'environ deux
+ * minutes. Au-dela, on ne parle plus d'un hoquet.
  */
+const ATTENTES_MS = [20_000, 60_000];
+
 async function api(chemin, essai = 1) {
-  const ESSAIS = 3;
+  const ESSAIS = ATTENTES_MS.length + 1;
   let r;
   try {
     r = await fetch(`${BASE}/api/v1${chemin}`, {
@@ -86,7 +96,7 @@ async function api(chemin, essai = 1) {
       const raison = e instanceof Error ? e.message : 'erreur reseau';
       throw new Error(`${chemin} -> injoignable apres ${ESSAIS} essais : ${raison}`);
     }
-    const attente = essai * 2000;
+    const attente = ATTENTES_MS[essai - 1];
     console.error(`n8n injoignable (essai ${essai}/${ESSAIS}), nouvelle tentative dans ${attente / 1000} s...`);
     await new Promise((ok) => setTimeout(ok, attente));
     return api(chemin, essai + 1);
