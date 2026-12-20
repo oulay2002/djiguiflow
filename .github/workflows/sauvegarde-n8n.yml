@@ -95,10 +95,28 @@ jobs:
           # toute facon qu'une seule, celle de `command=`. Ce qui arrive sur
           # stdout EST l'archive ; le script parle sur stderr, qui finit dans
           # ce journal.
-          ssh -i ~/.ssh/vps -o IdentitiesOnly=yes -o BatchMode=yes \
-              -o UserKnownHostsFile=~/.ssh/known_hosts_vps -o StrictHostKeyChecking=yes \
-              -o ConnectTimeout=30 \
-              "root@$HOTE_VPS" > "$RUNNER_TEMP/n8n.tar.gz"
+          #
+          # TROIS ESSAIS, ESPACES DE 20 S PUIS 60 S. Le 29 novembre et le
+          # 19 decembre 2026, cette etape est morte sur « connect to host
+          # port 22: Connection timed out » au premier et seul essai, alors que
+          # le serveur repondait a l'export une vingtaine de minutes plus tot.
+          # On ne reessaie que le code 255 (echec de ssh lui-meme : reseau,
+          # connexion) ; un autre code vient du script distant et ne guerit
+          # pas en attendant.
+          code=1
+          for attente in 0 20 60; do
+            if [ "$attente" -gt 0 ]; then
+              echo "VPS injoignable (code $code), nouvel essai dans ${attente} s..."
+              sleep "$attente"
+            fi
+            code=0
+            ssh -i ~/.ssh/vps -o IdentitiesOnly=yes -o BatchMode=yes \
+                -o UserKnownHostsFile=~/.ssh/known_hosts_vps -o StrictHostKeyChecking=yes \
+                -o ConnectTimeout=30 \
+                "root@$HOTE_VPS" > "$RUNNER_TEMP/n8n.tar.gz" || code=$?
+            [ "$code" -ne 255 ] && break
+          done
+          [ "$code" -eq 0 ] || { echo "::error::Reception de l'archive en echec (code $code)."; exit "$code"; }
 
           taille=$(stat -c %s "$RUNNER_TEMP/n8n.tar.gz")
           [ "$taille" -gt 1024 ] || { echo "::error::L'archive recue fait $taille octets : le serveur n'a rien envoye."; exit 1; }
